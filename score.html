@@ -4,7 +4,6 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Score Sheet → Report Cards</title>
-<script src="score-keys.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
@@ -477,15 +476,14 @@ async function saveFile(name,data,mime){
   setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},3000);}
 const LSK='scr_keys',LSM='scr_model',bad=new Set();
 const ls=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k)||'';localStorage.setItem(k,v);}catch(e){return '';}};
-const DEFAULT_KEYS=Array.isArray(window.SCORE_KEYS)?window.SCORE_KEYS:[];
-const getKeysCount=()=>DEFAULT_KEYS.length+ls(LSK).split(/\s+/).filter(k=>k.length>15).length;
+
+const getKeysCount=()=>ls(LSK).split(/\s+/).filter(k=>k.length>15).length;
 if(!getKeysCount()){$('kbox').open=true;}
 const savedKeys=()=>ls(LSK).split(/\s+/).filter(k=>k.length>15);
-const getKeys=()=>[...new Set([...DEFAULT_KEYS,...savedKeys()])];
+const getKeys=()=>[...new Set(savedKeys())];
 function showKeys(){$('keys').value=savedKeys().join('\n');$('gmodel').value=ls(LSM)==='gemini-2.5-flash'?'':ls(LSM);$('kcnt').textContent=getKeys().length?'('+getKeys().length+' saved)':'';}
 $('ksave').onclick=()=>{ls(LSK,$('keys').value);ls(LSM,$('gmodel').value.trim());bad.clear();showKeys();$('msg').className='msg';$('msg').textContent='Saved '+getKeys().length+' key(s) in this browser.';};
-// keep keys for good: copy score-keys.js keys into this browser, auto-save edits, ask the browser never to clear storage
-if(DEFAULT_KEYS.length){const m=[...new Set([...savedKeys(),...DEFAULT_KEYS])];if(m.length!==savedKeys().length)ls(LSK,m.join('\n'));}
+// keys live only in this browser's localStorage: auto-save edits, ask the browser never to clear storage
 $('keys').addEventListener('change',()=>$('ksave').click());
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist();}catch(e){}
 showKeys();
@@ -511,7 +509,7 @@ async function pickModel(k){
 }
 async function viaGemini(p,img,errs){
   const keys=getKeys();
-  if(!keys.length)throw new Error(errs.concat((window.SCORE_KEYS?'no backup keys saved':'score-keys.js was NOT loaded (it must be in the same folder as score.html)')+' - or paste your Gemini keys in the Backup API keys box').join(' · '));
+  if(!keys.length)throw new Error(errs.concat('no API keys saved - paste your Gemini keys in the Backup API keys box').join(' · '));
   const b=await new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(String(fr.result).split(',')[1]);fr.readAsDataURL(img);});
   const order=keys.filter(k=>!bad.has(k)).concat(keys.filter(k=>bad.has(k)));
   for(let n=0;n<order.length;n++){
