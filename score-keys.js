@@ -1,1 +1,0 @@
-window.SCORE_KEYS = [];
