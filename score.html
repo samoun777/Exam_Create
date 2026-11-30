@@ -492,6 +492,7 @@ async function viaClaude(p,img){
   const sample=await cap('sample'),lim=await sample.limits().catch(()=>null);
   if(!lim||!lim.images)throw new Error('image reading is not enabled');
   return sample.json(p,{images:[img],modelTier:'complex',cache:false});}
+const FALLBACK_MODELS=['gemini-flash-latest','gemini-flash-lite-latest','gemini-2.5-flash','gemini-2.5-flash-lite'];
 async function pickModel(k){
   if(window.__gm)return window.__gm;
   const saved=ls(LSM);if(saved&&saved!=='gemini-2.5-flash')return(window.__gm=saved);
@@ -511,26 +512,39 @@ async function viaGemini(p,img,errs){
   const keys=getKeys();
   if(!keys.length)throw new Error(errs.concat('no API keys saved - paste your Gemini keys in the Backup API keys box').join(' · '));
   const b=await new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(String(fr.result).split(',')[1]);fr.readAsDataURL(img);});
-  const order=keys.filter(k=>!bad.has(k)).concat(keys.filter(k=>bad.has(k)));
-  for(let n=0;n<order.length;n++){
-    const k=order[n],tag='key '+(keys.indexOf(k)+1);
-    try{
-      const model=await pickModel(k);
-      const url='https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent';
-      const go=think=>fetch(url,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':k},
-        signal:(AbortSignal.timeout?AbortSignal.timeout(60000):undefined),
-        body:JSON.stringify({contents:[{parts:[{text:p},{inline_data:{mime_type:'image/jpeg',data:b}}]}],generationConfig:Object.assign({responseMimeType:'application/json',temperature:0},think?{thinkingConfig:{thinkingBudget:0}}:{})})});
-      let res=await go(true);
-      if(res.status===400){const t0=await res.clone().text();if(/think/i.test(t0))res=await go(false);}
-      if(!res.ok){let t='';try{t=(await res.json()).error.message||'';}catch(e){}
-        if(res.status===404)window.__gm=null;
-        if([400,401,403,429].includes(res.status))bad.add(k);
-        errs.push(tag+': '+res.status+' '+t.slice(0,80));continue;}
-      const j=await res.json(),txt=(j.candidates&&j.candidates[0]&&j.candidates[0].content.parts.map(x=>x.text||'').join(''))||'';
-      const out=JSON.parse(txt.replace(/```json|```/g,'').trim());bad.delete(k);window.__via='Gemini ('+tag+', '+model+')';return out;
-    }catch(e){errs.push(tag+': '+((e&&e.message)||'failed')+(e instanceof TypeError?' (blocked or offline)':''));}
+  const busy=st=>[500,502,503,504].includes(st);
+  // Google sometimes answers 503 "high demand": try a backup model, then wait and retry
+  for(let round=0;round<3;round++){
+    if(round){const w=round*4;$('msg').textContent='Google is busy, trying again in '+w+'s…';await new Promise(r=>setTimeout(r,w*1000));}
+    const order=keys.filter(k=>!bad.has(k)).concat(keys.filter(k=>bad.has(k)));
+    let onlyBusy=true;
+    for(let n=0;n<order.length;n++){
+      const k=order[n],tag='key '+(keys.indexOf(k)+1);
+      const first=await pickModel(k);
+      const models=[...new Set([first,...FALLBACK_MODELS])];
+      for(const model of models){
+        try{
+          const url='https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent';
+          const go=think=>fetch(url,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':k},
+            signal:(AbortSignal.timeout?AbortSignal.timeout(60000):undefined),
+            body:JSON.stringify({contents:[{parts:[{text:p},{inline_data:{mime_type:'image/jpeg',data:b}}]}],generationConfig:Object.assign({responseMimeType:'application/json',temperature:0},think?{thinkingConfig:{thinkingBudget:0}}:{})})});
+          let res=await go(true);
+          if(res.status===400){const t0=await res.clone().text();if(/think/i.test(t0))res=await go(false);}
+          if(!res.ok){let t='';try{t=(await res.json()).error.message||'';}catch(e){}
+            if(busy(res.status)||res.status===404){if(res.status===404&&model===first)window.__gm=null;errs.push(tag+' '+model+': '+res.status+' '+t.slice(0,60));continue;}
+            onlyBusy=false;
+            if([400,401,403,429].includes(res.status))bad.add(k);
+            errs.push(tag+': '+res.status+' '+t.slice(0,80));break;}
+          const j=await res.json(),txt=(j.candidates&&j.candidates[0]&&j.candidates[0].content.parts.map(x=>x.text||'').join(''))||'';
+          const out=JSON.parse(txt.replace(/```json|```/g,'').trim());bad.delete(k);window.__via='Gemini ('+tag+', '+model+')';return out;
+        }catch(e){onlyBusy=false;errs.push(tag+': '+((e&&e.message)||'failed')+(e instanceof TypeError?' (blocked or offline)':''));break;}
+      }
+    }
+    if(!onlyBusy)break;
   }
-  if(errs.length&&errs.every(x=>/ 429/.test(x)))throw new Error('All keys are busy or at their limit. Please wait a minute and try again.');
+  const ge=errs.filter(x=>/^key /.test(x));
+  if(ge.length&&ge.every(x=>/ 429/.test(x)))throw new Error('All keys are busy or at their limit. Please wait a minute and try again.');
+  if(ge.length&&ge.some(x=>/ 50\d/.test(x))&&ge.every(x=>/ (50\d|404)/.test(x)))throw new Error('Google Gemini is overloaded right now (503). Your keys are fine - please try again in a few minutes.');
   throw new Error(errs.join(' · '));}
 $('dl').onclick=async()=>{
   const d=$('dmsg');d.textContent='Building…';
