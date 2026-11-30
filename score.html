@@ -93,12 +93,11 @@ td input{width:54px;text-align:center;padding:5px 2px}td input.nm{width:170px;te
     <div style="grid-column:1/-1"><label>Comment (all students)</label><textarea id="c_comment" rows="2" style="width:100%"></textarea></div>
   </div>
 </details>
-<details class="box" id="kbox"><summary><b>Backup API keys</b> (Gemini) <span id="kcnt" style="color:var(--mut);font-weight:400"></span></summary>
-  <div style="margin-top:10px"><label>One key per line. When one key reaches its limit, the next key is used automatically.</label>
-  <textarea id="keys" rows="5" style="width:100%" spellcheck="false" placeholder="paste keys here, one per line"></textarea>
-  <div class="grid" style="margin-top:8px"><div><label>Model</label><input id="gmodel" value="" placeholder="auto (leave empty)"></div></div>
+<details class="box" id="kbox"><summary><b>OCR.space API key</b> <span id="kcnt" style="color:var(--mut);font-weight:400"></span></summary>
+  <div style="margin-top:10px"><label>One key per line (from the OCR.space email). When one key reaches its limit, the next key is used automatically.</label>
+  <textarea id="keys" rows="3" style="width:100%" spellcheck="false" placeholder="paste your OCR.space key here"></textarea>
   <div class="row" style="margin-top:8px"><button id="ksave" class="ghost">Save keys</button></div>
-  <div class="msg">Keys save automatically in this browser and stay there until you clear browser data. They are never put in the page or on GitHub. They work in the downloaded copy of this page. Inside claude.ai the page cannot call Google, so there Claude reads the photo instead.</div></div>
+  <div class="msg">Keys save automatically in this browser and stay there until you clear browser data. They are never put in the page or on GitHub. Inside claude.ai, Claude reads the photo instead.</div></div>
 </details>
 <section class="box">
   <h2>2 · Students <span id="cnt" style="font-weight:400;color:var(--mut)"></span></h2>
@@ -284,7 +283,7 @@ $('read').onclick=async()=>{
     const p='This photo is a handwritten school monthly score sheet (a table). Do NOT read any names or Khmer text and ignore the row-number column, the name column and the sex column. For every student row, from top to bottom, read ONLY the 10 numeric score columns, left to right (ignore a last remarks column if it exists). Decimals may be written with a comma or a dot (7,6 means 7.6). Scores are 0 to 10. Use null for any empty or unreadable cell. Include every student row in order, even if the row looks empty. Return ONLY a JSON array of arrays, no markdown, no text: [[10 numbers or null],[10 numbers or null]]';
     let r,errs=[];window.__via='Claude';
     try{r=await viaClaude(p,img);}catch(e){errs.push('Claude: '+((e&&e.message)||(e&&e.code)||'failed'));}
-    if(!r)r=await viaGemini(p,img,errs);
+    if(!r)r=await viaOCR(img,errs);
     const arr=Array.isArray(r)?r:(r&&r.students)||[];
     if(!arr.length)throw new Error('No students found. Try a clearer, straighter photo.');
     const sc=arr.map((a,i)=>Array.isArray(a)?mk({name:'Student '+(i+1),s:a}):mk({name:a.name||('Student '+(i+1)),g:a.gender,s:a.scores||a.s}));
@@ -474,15 +473,16 @@ async function saveFile(name,data,mime){
   if(dls){await dls.save({filename:name,data});return;}
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:mime}));a.download=name;document.body.appendChild(a);a.click();
   setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},3000);}
-const LSK='scr_keys',LSM='scr_model',bad=new Set();
+const LSK='scr_ocr_keys',bad=new Set();
 const ls=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k)||'';localStorage.setItem(k,v);}catch(e){return '';}};
 
-const getKeysCount=()=>ls(LSK).split(/\s+/).filter(k=>k.length>15).length;
+const getKeysCount=()=>savedKeys().length;
+function savedKeys(){return ls(LSK).split(/\s+/).filter(k=>k.length>=8);}
 if(!getKeysCount()){$('kbox').open=true;}
-const savedKeys=()=>ls(LSK).split(/\s+/).filter(k=>k.length>15);
+
 const getKeys=()=>[...new Set(savedKeys())];
-function showKeys(){$('keys').value=savedKeys().join('\n');$('gmodel').value=ls(LSM)==='gemini-2.5-flash'?'':ls(LSM);$('kcnt').textContent=getKeys().length?'('+getKeys().length+' saved)':'';}
-$('ksave').onclick=()=>{ls(LSK,$('keys').value);ls(LSM,$('gmodel').value.trim());bad.clear();showKeys();$('msg').className='msg';$('msg').textContent='Saved '+getKeys().length+' key(s) in this browser.';};
+function showKeys(){$('keys').value=savedKeys().join('\n');$('kcnt').textContent=getKeys().length?'('+getKeys().length+' saved)':'';}
+$('ksave').onclick=()=>{ls(LSK,$('keys').value);bad.clear();showKeys();$('msg').className='msg';$('msg').textContent='Saved '+getKeys().length+' key(s) in this browser.';};
 // keys live only in this browser's localStorage: auto-save edits, ask the browser never to clear storage
 $('keys').addEventListener('change',()=>$('ksave').click());
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist();}catch(e){}
@@ -492,59 +492,49 @@ async function viaClaude(p,img){
   const sample=await cap('sample'),lim=await sample.limits().catch(()=>null);
   if(!lim||!lim.images)throw new Error('image reading is not enabled');
   return sample.json(p,{images:[img],modelTier:'complex',cache:false});}
-const FALLBACK_MODELS=['gemini-flash-latest','gemini-flash-lite-latest','gemini-2.5-flash','gemini-2.5-flash-lite'];
-async function pickModel(k){
-  if(window.__gm)return window.__gm;
-  const saved=ls(LSM);if(saved&&saved!=='gemini-2.5-flash')return(window.__gm=saved);
-  try{
-    const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200',{headers:{'x-goog-api-key':k}});
-    const j=await r.json();
-    const names=(j.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes('generateContent')).map(m=>m.name.replace('models/',''));
-    const ver=n=>{const m=n.match(/^gemini-(\d+(?:\.\d+)?)-flash$/);return m?parseFloat(m[1]):-1;};
-    const c=names.filter(n=>ver(n)>0).sort((a,b)=>ver(b)-ver(a));
-    if(c.length)return(window.__gm=c[0]);
-    const lite=names.filter(n=>/^gemini-[\d.]+-flash/.test(n)&&!/(image|tts|live|audio|embed|thinking)/.test(n));
-    if(lite.length)return(window.__gm=lite[lite.length-1]);
-  }catch(e){}
-  return 'gemini-flash-latest';
-}
-async function viaGemini(p,img,errs){
-  const keys=getKeys();
-  if(!keys.length)throw new Error(errs.concat('no API keys saved - paste your Gemini keys in the Backup API keys box').join(' · '));
-  const b=await new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(String(fr.result).split(',')[1]);fr.readAsDataURL(img);});
-  const busy=st=>[500,502,503,504].includes(st);
-  // Google sometimes answers 503 "high demand": try a backup model, then wait and retry
-  for(let round=0;round<3;round++){
-    if(round){const w=round*4;$('msg').textContent='Google is busy, trying again in '+w+'s…';await new Promise(r=>setTimeout(r,w*1000));}
-    const order=keys.filter(k=>!bad.has(k)).concat(keys.filter(k=>bad.has(k)));
-    let onlyBusy=true;
-    for(let n=0;n<order.length;n++){
-      const k=order[n],tag='key '+(keys.indexOf(k)+1);
-      const first=await pickModel(k);
-      const models=[...new Set([first,...FALLBACK_MODELS])];
-      for(const model of models){
-        try{
-          const url='https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent';
-          const go=think=>fetch(url,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':k},
-            signal:(AbortSignal.timeout?AbortSignal.timeout(60000):undefined),
-            body:JSON.stringify({contents:[{parts:[{text:p},{inline_data:{mime_type:'image/jpeg',data:b}}]}],generationConfig:Object.assign({responseMimeType:'application/json',temperature:0},think?{thinkingConfig:{thinkingBudget:0}}:{})})});
-          let res=await go(true);
-          if(res.status===400){const t0=await res.clone().text();if(/think/i.test(t0))res=await go(false);}
-          if(!res.ok){let t='';try{t=(await res.json()).error.message||'';}catch(e){}
-            if(busy(res.status)||res.status===404){if(res.status===404&&model===first)window.__gm=null;errs.push(tag+' '+model+': '+res.status+' '+t.slice(0,60));continue;}
-            onlyBusy=false;
-            if([400,401,403,429].includes(res.status))bad.add(k);
-            errs.push(tag+': '+res.status+' '+t.slice(0,80));break;}
-          const j=await res.json(),txt=(j.candidates&&j.candidates[0]&&j.candidates[0].content.parts.map(x=>x.text||'').join(''))||'';
-          const out=JSON.parse(txt.replace(/```json|```/g,'').trim());bad.delete(k);window.__via='Gemini ('+tag+', '+model+')';return out;
-        }catch(e){onlyBusy=false;errs.push(tag+': '+((e&&e.message)||'failed')+(e instanceof TypeError?' (blocked or offline)':''));break;}
-      }
-    }
-    if(!onlyBusy)break;
+// OCR.space: send the photo, get text back line by line, then pull the 10 scores out of each row
+function rowsFromText(txt){
+  const out=[];
+  for(const line of String(txt||'').split(/\r?\n/)){
+    const nums=(line.match(/\d{1,2}(?:[.,]\d{1,2})?/g)||[]).map(t=>parseFloat(t.replace(',','.')));
+    if(nums.length<3)continue;                 // title or empty line
+    if(nums.every((x,i)=>x===i+1))continue;    // header row of column numbers 1 2 3 ...
+    let v=nums.slice();
+    if(/^\s*\d{1,3}\s+\D/.test(line)&&v.length<=11&&!/^\s*\d{1,2}[.,]\d/.test(line))v.shift(); // row number before the name
+    if(v.length>10)v=v.slice(v.length-10);     // any extra columns at the front
+    v=v.map(x=>x>=0&&x<=10?x:null);
+    while(v.length<10)v.push(null);
+    out.push(v);
   }
-  const ge=errs.filter(x=>/^key /.test(x));
-  if(ge.length&&ge.every(x=>/ 429/.test(x)))throw new Error('All keys are busy or at their limit. Please wait a minute and try again.');
-  if(ge.length&&ge.some(x=>/ 50\d/.test(x))&&ge.every(x=>/ (50\d|404)/.test(x)))throw new Error('Google Gemini is overloaded right now (503). Your keys are fine - please try again in a few minutes.');
+  return out;
+}
+async function viaOCR(img,errs){
+  const keys=getKeys();
+  if(!keys.length)throw new Error(errs.concat('no OCR.space key saved - paste your key in the OCR.space API key box').join(' · '));
+  if(img.size>1000000)img=await shrink(img,1400,.7,false);   // free plan limit is 1 MB
+  const data=await new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(String(fr.result));fr.readAsDataURL(img);});
+  const order=keys.filter(k=>!bad.has(k)).concat(keys.filter(k=>bad.has(k)));
+  for(const k of order){
+    const tag='key '+(keys.indexOf(k)+1);
+    for(let tries=0;tries<2;tries++){
+      try{
+        const fd=new FormData();
+        fd.append('base64Image',data);fd.append('isTable','true');fd.append('OCREngine','2');fd.append('scale','true');fd.append('detectOrientation','true');
+        const res=await fetch('https://api.ocr.space/parse/image',{method:'POST',headers:{apikey:k},body:fd,
+          signal:(AbortSignal.timeout?AbortSignal.timeout(90000):undefined)});
+        let j=null;try{j=await res.json();}catch(e){}
+        if(!res.ok||!j||j.IsErroredOnProcessing){
+          const t=j?[].concat(j.ErrorMessage||j.error||'').join(' '):'';
+          if([401,403].includes(res.status)||/api ?key|invalid|limit|exceed/i.test(t))bad.add(k);
+          errs.push(tag+': '+res.status+' '+String(t).slice(0,90));
+          if(res.status>=500&&!tries){await new Promise(r=>setTimeout(r,3000));continue;}
+          break;}
+        const txt=(j.ParsedResults||[]).map(r=>r.ParsedText||'').join('\n');
+        bad.delete(k);window.__via='OCR.space ('+tag+')';
+        return rowsFromText(txt);
+      }catch(e){errs.push(tag+': '+((e&&e.message)||'failed')+(e instanceof TypeError?' (blocked or offline)':''));break;}
+    }
+  }
   throw new Error(errs.join(' · '));}
 $('dl').onclick=async()=>{
   const d=$('dmsg');d.textContent='Building…';
