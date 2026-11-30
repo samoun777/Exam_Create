@@ -72,7 +72,7 @@ td input{width:54px;text-align:center;padding:5px 2px}td input.nm{width:170px;te
 </style>
 </head>
 <body>
-<header><h1>Score Sheet → Report Cards</h1><p>Photo of the score paper → names and scores → one report card per student → Excel</p></header>
+<header><h1>Score Sheet → Report Cards</h1></header>
 <main>
 <section class="box">
   <h2>1 · Old Excel (optional) and photo of the score paper</h2>
@@ -99,7 +99,7 @@ td input{width:54px;text-align:center;padding:5px 2px}td input.nm{width:170px;te
   <textarea id="keys" rows="5" style="width:100%" spellcheck="false" placeholder="paste keys here, one per line"></textarea>
   <div class="grid" style="margin-top:8px"><div><label>Model</label><input id="gmodel" value="" placeholder="auto (leave empty)"></div></div>
   <div class="row" style="margin-top:8px"><button id="ksave" class="ghost">Save keys</button></div>
-  <div class="msg">Keys are saved only in this browser, never in the page. They work in the downloaded copy of this page. Inside claude.ai the page cannot call Google, so there Claude reads the photo instead.</div></div>
+  <div class="msg">Keys save automatically in this browser and stay there until you clear browser data. They are never put in the page or on GitHub. They work in the downloaded copy of this page. Inside claude.ai the page cannot call Google, so there Claude reads the photo instead.</div></div>
 </details>
 <section class="box">
   <h2>2 · Students <span id="cnt" style="font-weight:400;color:var(--mut)"></span></h2>
@@ -484,6 +484,10 @@ const savedKeys=()=>ls(LSK).split(/\s+/).filter(k=>k.length>15);
 const getKeys=()=>[...new Set([...DEFAULT_KEYS,...savedKeys()])];
 function showKeys(){$('keys').value=savedKeys().join('\n');$('gmodel').value=ls(LSM)==='gemini-2.5-flash'?'':ls(LSM);$('kcnt').textContent=getKeys().length?'('+getKeys().length+' saved)':'';}
 $('ksave').onclick=()=>{ls(LSK,$('keys').value);ls(LSM,$('gmodel').value.trim());bad.clear();showKeys();$('msg').className='msg';$('msg').textContent='Saved '+getKeys().length+' key(s) in this browser.';};
+// keep keys for good: copy score-keys.js keys into this browser, auto-save edits, ask the browser never to clear storage
+if(DEFAULT_KEYS.length){const m=[...new Set([...savedKeys(),...DEFAULT_KEYS])];if(m.length!==savedKeys().length)ls(LSK,m.join('\n'));}
+$('keys').addEventListener('change',()=>$('ksave').click());
+try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist();}catch(e){}
 showKeys();
 async function viaClaude(p,img){
   if(!(await hasClaude()))throw new Error('Claude is not available in this copy');
@@ -541,5 +545,6 @@ $('dl').onclick=async()=>{
 };
 draw();
 </script>
+<script src="nav.js"></script>
 </body>
 </html>
