@@ -1,82 +1,205 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Exam Create &amp; Top Students</title>
-<style>
-  :root{--nav-bg:#13302a;--nav-h:48px;--accent:#2f5d50;--soft:#dce9e2;}
-  *{box-sizing:border-box;}
-  html,body{margin:0;height:100%;overflow:hidden;background:#eef1ee;
-    font-family:"Inter","Segoe UI",system-ui,sans-serif;}
-  .navbar{
-    height:var(--nav-h);background:var(--nav-bg);display:flex;align-items:center;
-    gap:6px;padding:0 14px;overflow-x:auto;white-space:nowrap;
-    border-bottom:1px solid rgba(255,255,255,.12);
-  }
-  .tab{
-    appearance:none;border:0;cursor:pointer;color:#cfe0d8;background:transparent;
-    font:700 13.5px/1 inherit;font-family:inherit;padding:10px 16px;border-radius:8px;
-    display:inline-flex;align-items:center;gap:7px;transition:background .15s,color .15s;
-  }
-  .tab:hover{background:rgba(255,255,255,.1);color:#fff;}
-  .tab.active{background:#fff;color:#1f4238;}
-  .tab svg{flex-shrink:0;}
-  .views{height:calc(100% - var(--nav-h));height:calc(100dvh - var(--nav-h));position:relative;}
-  html,body{height:100dvh;}
-  iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#eef1ee;display:none;}
-  iframe.active{display:block;}
-</style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Exam Create &amp; Top Students</title>
+  <style>
+    :root {
+      --nav-bg: #13302a;
+      --nav-h: 48px;
+      --accent: #2f5d50;
+      --soft: #dce9e2;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      margin: 0;
+      height: 100%;
+      overflow: hidden;
+      background: #eef1ee;
+      font-family: "Inter", "Segoe UI", system-ui, sans-serif;
+    }
+
+    .navbar {
+      height: var(--nav-h);
+      background: var(--nav-bg);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 0 14px;
+      overflow-x: auto;
+      white-space: nowrap;
+      border-bottom: 1px solid rgba(255, 255, 255, .12);
+    }
+
+    .tab {
+      appearance: none;
+      border: 0;
+      cursor: pointer;
+      color: #cfe0d8;
+      background: transparent;
+      font: 700 13.5px/1 inherit;
+      font-family: inherit;
+      padding: 10px 16px;
+      border-radius: 8px;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      transition: background .15s, color .15s;
+    }
+
+    .tab:hover {
+      background: rgba(255, 255, 255, .1);
+      color: #fff;
+    }
+
+    .tab.active {
+      background: #fff;
+      color: #1f4238;
+    }
+
+    .tab svg {
+      flex-shrink: 0;
+    }
+
+    .tab .sm {
+      display: none;
+    }
+
+    .tab:focus-visible {
+      outline: 2px solid #8fd1b9;
+      outline-offset: 2px;
+    }
+
+    @media (max-width: 720px) {
+      .navbar {
+        padding: 0 8px;
+        gap: 4px;
+        justify-content: space-between;
+      }
+
+      .tab {
+        flex: 1;
+        justify-content: center;
+        padding: 9px 6px;
+        font-size: 12.5px;
+        gap: 5px;
+      }
+
+      .tab .lg {
+        display: none;
+      }
+
+      .tab .sm {
+        display: inline;
+      }
+    }
+
+    @media (max-width: 360px) {
+      .tab svg {
+        display: none;
+      }
+    }
+
+    .views {
+      height: calc(100% - var(--nav-h));
+      height: calc(100dvh - var(--nav-h));
+      position: relative;
+    }
+
+    html,
+    body {
+      height: 100dvh;
+    }
+
+    iframe {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      background: #eef1ee;
+      display: none;
+    }
+
+    iframe.active {
+      display: block;
+    }
+  </style>
 </head>
+
 <body>
 
-<nav class="navbar" role="tablist" aria-label="Main sections">
-  <button class="tab active" role="tab" id="tab-exam" data-view="exam" aria-selected="true">
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M8 13h8M8 17h5"/></svg>
-    Exam Create
-  </button>
-  <button class="tab" role="tab" id="tab-award" data-view="award" aria-selected="false">
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="9" r="6"/><path d="M8.5 14 7 22l5-3 5 3-1.5-8"/></svg>
-    Monthly Top Student
-  </button>
-  <button class="tab" role="tab" id="tab-phonics" data-view="phonics" aria-selected="false">
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l2.9 6.1 6.6.8-4.9 4.6 1.3 6.5L12 16.8 6.1 20l1.3-6.5L2.5 8.9l6.6-.8z"/></svg>
-    Phonics Top Student
-  </button>
-  <button class="tab" role="tab" id="tab-score" data-view="score" aria-selected="false">
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/></svg>
-    Score Sheet
-  </button>
-</nav>
+  <nav class="navbar" role="tablist" aria-label="Main sections">
+    <button class="tab active" role="tab" id="tab-exam" data-view="exam" aria-selected="true">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+        stroke-linecap="round" stroke-linejoin="round">
+        <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" />
+        <path d="M14 3v6h6" />
+        <path d="M8 13h8M8 17h5" />
+      </svg>
+      <span class="lg">Exam Create</span><span class="sm">Exam</span>
+    </button>
+    <button class="tab" role="tab" id="tab-award" data-view="award" aria-selected="false">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+        stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="9" r="6" />
+        <path d="M8.5 14 7 22l5-3 5 3-1.5-8" />
+      </svg>
+      <span class="lg">Monthly Top Student</span><span class="sm">Monthly</span>
+    </button>
+    <button class="tab" role="tab" id="tab-phonics" data-view="phonics" aria-selected="false">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+        stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 2l2.9 6.1 6.6.8-4.9 4.6 1.3 6.5L12 16.8 6.1 20l1.3-6.5L2.5 8.9l6.6-.8z" />
+      </svg>
+      <span class="lg">Phonics Top Student</span><span class="sm">Phonics</span>
+    </button>
+    <button class="tab" role="tab" id="tab-score" data-view="score" aria-selected="false">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+        stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="3" width="18" height="18" rx="2" />
+        <path d="M3 9h18M3 15h18M9 3v18" />
+      </svg>
+      <span class="lg">Score Sheet</span><span class="sm">Score</span>
+    </button>
+  </nav>
 
-<div class="views">
-  <iframe id="view-exam" class="active" src="exam.html" title="Exam Create"></iframe>
-  <!-- loaded on first click so Exam Create opens fast -->
-  <iframe id="view-award" data-src="award.html" title="Monthly Top Student"></iframe>
-  <iframe id="view-phonics" data-src="phonics.html" title="Phonics Top Student"></iframe>
-  <iframe id="view-score" data-src="score.html" title="Score Sheet"></iframe>
-</div>
+  <div class="views">
+    <iframe id="view-exam" class="active" src="exam.html" title="Exam Create"></iframe>
+    <!-- loaded on first click so Exam Create opens fast -->
+    <iframe id="view-award" data-src="award.html" title="Monthly Top Student"></iframe>
+    <iframe id="view-phonics" data-src="phonics.html" title="Phonics Top Student"></iframe>
+    <iframe id="view-score" data-src="score.html" title="Score Sheet"></iframe>
+  </div>
 
-<script>
-  (function(){
-    var tabs = document.querySelectorAll('.tab');
-    function show(name){
-      if(['exam','award','phonics','score'].indexOf(name) < 0) name = 'exam';
-      tabs.forEach(function(t){
-        var on = t.dataset.view === name;
-        t.classList.toggle('active', on);
-        t.setAttribute('aria-selected', on);
-      });
-      ['exam','award','phonics','score'].forEach(function(n){
-        var f = document.getElementById('view-' + n);
-        if(n === name && !f.getAttribute('src') && f.dataset.src) f.src = f.dataset.src;
-        f.classList.toggle('active', n === name);
-      });
-      try{ history.replaceState(null,'','#' + name); }catch(e){}
-    }
-    tabs.forEach(function(t){ t.addEventListener('click', function(){ show(t.dataset.view); }); });
-    show((location.hash || '').replace('#',''));
-  })();
-</script>
+  <script>
+    (function () {
+      var tabs = document.querySelectorAll('.tab');
+      function show(name) {
+        if (['exam', 'award', 'phonics', 'score'].indexOf(name) < 0) name = 'exam';
+        tabs.forEach(function (t) {
+          var on = t.dataset.view === name;
+          t.classList.toggle('active', on);
+          t.setAttribute('aria-selected', on);
+        });
+        ['exam', 'award', 'phonics', 'score'].forEach(function (n) {
+          var f = document.getElementById('view-' + n);
+          if (n === name && !f.getAttribute('src') && f.dataset.src) f.src = f.dataset.src;
+          f.classList.toggle('active', n === name);
+        });
+        try { history.replaceState(null, '', '#' + name); } catch (e) { }
+      }
+      tabs.forEach(function (t) { t.addEventListener('click', function () { show(t.dataset.view); }); });
+      show((location.hash || '').replace('#', ''));
+    })();
+  </script>
 </body>
+
 </html>

@@ -438,6 +438,24 @@
   ::-webkit-scrollbar{width:10px;}
   ::-webkit-scrollbar-thumb{background:#c3ccc4;border-radius:6px;}
 
+  /* ---- Button polish ---- */
+  .btn-primary,.btn-ghost,.btn-danger{border-radius:9px;transition:background .15s,box-shadow .15s,transform .08s;}
+  .btn-primary{box-shadow:0 2px 6px rgba(31,66,56,.25);}
+  .btn-primary:hover{box-shadow:0 4px 12px rgba(31,66,56,.3);}
+  .btn-primary:active,.btn-ghost:active,.btn-danger:active{transform:scale(.97);}
+  button:focus-visible,.btn-clear:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+  button:disabled{opacity:.6;cursor:not-allowed;transform:none;}
+  .export-bar .dl-main{min-height:46px;border-radius:11px;font-weight:700;}
+  .dl-dropdown{border-radius:11px;}
+  .dl-dropdown .menu-item{padding:11px 12px;font-size:13.5px;}
+  .card{border-radius:12px;box-shadow:0 1px 3px rgba(20,30,25,.05);}
+
+  /* ---- Tablet ---- */
+  @media (max-width:980px){
+    .app-panel-left{max-width:none;}
+    .app-panel-right{padding:20px 24px 28px;}
+  }
+
   /* ---- Phone responsive — kept last so it wins over the base rules above
      at equal specificity, regardless of where those rules are defined. ---- */
   @media (max-width:640px){
@@ -449,7 +467,10 @@
     .card{padding:16px 16px;}
     .row2, .row3{grid-template-columns:1fr;}
     .type-picker{grid-template-columns:1fr;}
-    .export-bar{flex-direction:column;}
+    .export-bar{flex-direction:column;gap:8px;}
+    .paper-toolbar .tabs{width:100%;}
+    .paper-toolbar .tabs button{flex:1;padding:8px 6px;}
+    .app-header{position:static;}
     .export-bar .dl-main{min-width:100%;}
     .dl-wrap{min-width:100%;}
     button{min-height:40px;}
@@ -522,8 +543,7 @@
     </div>
     <div id="pageBanner"></div>
     <div class="paper" id="paper"></div>
-    <div class="hint" style="margin-top:10px;">This preview is now split into A4 pages, the same as the download — so you can see up front how many pages your exam will print on.</div>
-    <div class="export-bar">
+    <div class="hint" style="margin-top:10px;">Preview = A4 pages, same as the download.</div>
     <div class="export-bar">
       <div class="dl-wrap">
         <button class="btn-primary dl-main" id="dlToggleTeacher" type="button">
@@ -532,8 +552,8 @@
           <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
         </button>
         <div class="dl-dropdown hidden" id="dlMenuTeacher">
-          <button class="menu-item" data-act="dl-word" data-mode="teacher">Donload As Word (.docx)</button>
-          <button class="menu-item" data-act="dl-pdf" data-mode="teacher">Donload As PDF</button>
+          <button class="menu-item" data-act="dl-word" data-mode="teacher">Word (.docx)</button>
+          <button class="menu-item" data-act="dl-pdf" data-mode="teacher">PDF</button>
         </div>
       </div>
       <div class="dl-wrap">
@@ -543,8 +563,8 @@
           <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
         </button>
         <div class="dl-dropdown hidden" id="dlMenuStudent">
-          <button class="menu-item" data-act="dl-word" data-mode="student">Donload As Word (.docx)</button>
-          <button class="menu-item" data-act="dl-pdf" data-mode="student">Donload As PDF</button>
+          <button class="menu-item" data-act="dl-word" data-mode="student">Word (.docx)</button>
+          <button class="menu-item" data-act="dl-pdf" data-mode="student">PDF</button>
         </div>
       </div>
     </div>
@@ -694,7 +714,7 @@
     let html = "";
 
     html += showGuide
-      ? `<div class="steps-guide"><b>How this works:</b> 1) Fill in the exam info. 2) Pick a part type below to add a new part — it becomes I, II, III... on the exam. 3) Use the part tabs to switch between parts and add questions. 4) Check the preview on the right, then download the Word file (A4, ready to print).</div>`
+      ? `<div class="steps-guide"><b>How it works:</b> 1) Exam info → 2) Add a part → 3) Add questions → 4) Download.</div>`
       : "";
 
     // Exam info card
@@ -1672,8 +1692,8 @@
     if(!fileName) return;
     const btn = mode === "teacher" ? document.getElementById("dlToggleTeacher") : document.getElementById("dlToggleStudent");
     const originalHTML = btn.innerHTML;
-    btn.textContent = "Building file…";
     btn.disabled = true;
+    UI.busy("Preparing Word file…", fileName);
     try{
       const zip = new JSZip();
       zip.file("[Content_Types].xml", CONTENT_TYPES_XML);
@@ -1693,8 +1713,9 @@
       a.click();
       document.body.removeChild(a);
       setTimeout(() => URL.revokeObjectURL(url), 2000);
+      UI.done(fileName);
     } catch(err){
-      alert("Sorry, the Word file could not be created. Please try again.");
+      UI.fail("The Word file could not be created.");
       console.error(err);
     } finally {
       btn.innerHTML = originalHTML;
@@ -1933,14 +1954,15 @@
     if(!fileName) return;
     const btn = mode === "teacher" ? document.getElementById("dlToggleTeacher") : document.getElementById("dlToggleStudent");
     const originalHTML = btn.innerHTML;
-    btn.textContent = "Building PDF…";
     btn.disabled = true;
+    UI.busy("Preparing PDF…", fileName);
     try{
       await ensureJsPDF();
       const doc = buildPDFDoc(mode);
       doc.save(fileName);
+      UI.done(fileName);
     } catch(err){
-      alert("Sorry, the PDF could not be created. Please try again.");
+      UI.fail("The PDF could not be created.");
       console.error(err);
     } finally {
       btn.innerHTML = originalHTML;
@@ -2044,6 +2066,7 @@
   updateHeaderHeightVar();
 })();
 </script>
+<script src="ui.js"></script>
 <script src="nav.js"></script>
 </body>
 </html>
