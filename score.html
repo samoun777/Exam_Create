@@ -486,6 +486,39 @@
       transition: top .15s
     }
 
+    .cell {
+      position: absolute;
+      border: 3px solid #1b7f5b;
+      border-radius: 4px;
+      box-shadow: 0 0 0 2px #fff;
+      pointer-events: none
+    }
+
+    .cell b {
+      position: absolute;
+      left: 50%;
+      bottom: 100%;
+      transform: translate(-50%, -4px);
+      background: #1b7f5b;
+      color: #fff;
+      font-size: 13px;
+      padding: 1px 7px;
+      border-radius: 6px;
+      white-space: nowrap
+    }
+
+    .cell.q {
+      border-color: #e0a800
+    }
+
+    .cell.q b {
+      background: #e0a800
+    }
+
+    .ckin {
+      cursor: crosshair
+    }
+
     .zbar {
       position: sticky;
       top: 6px;
@@ -991,7 +1024,7 @@
         const arr = Array.isArray(r) ? r : (r && (r.rows || r.students)) || [];
         if (!arr.length) throw new Error('No students found. Try a clearer, straighter photo.');
         const sc = arr.map((a, i) => Array.isArray(a) ? Object.assign(mk({ s: a }), { no: i + 1 })
-          : Object.assign(mk({ s: a.s || a.scores }), { no: a.n || i + 1, y: typeof a.y === 'number' && a.y >= 0 && a.y <= 1 ? a.y : null, miss: a.miss ? full(a.miss) : null }));
+          : Object.assign(mk({ s: a.s || a.scores }), { no: a.n || i + 1, y: typeof a.y === 'number' && a.y >= 0 && a.y <= 1 ? a.y : null, y0: a.y0, y1: a.y1, cx: Array.isArray(a.cx) ? full(a.cx) : null, miss: a.miss ? full(a.miss) : null }));
         openCheck(sc, URL.createObjectURL(img));
         m.textContent = 'Read ' + sc.length + ' rows (' + window.__via + '). Type the names, then Confirm.';
       } catch (e) { m.className = 'msg err'; m.textContent = (e && e.message) || 'Could not read the photo (' + (e && e.code || 'error') + ').'; }
@@ -1032,7 +1065,7 @@
       const ov = document.createElement('div'); ov.className = 'ov';
       ov.innerHTML = '<div class="md ck"><h3>Check the scores</h3><div class="msg" style="margin:0 0 8px">Type or pick each name, check the scores, then Confirm.</div>' +
         '<div class="ckb"><div class="ckw" id="ckw"><div class="zbar"><button type="button" class="ghost" data-z="-1" title="Zoom out">−</button><button type="button" class="ghost" data-z="1" title="Zoom in">+</button></div>' +
-        '<div class="ckin" id="ckin"><img id="ckimg" alt="Score sheet photo" src="' + img + '"><div class="band" id="band" hidden></div></div></div>' +
+        '<div class="ckin" id="ckin"><img id="ckimg" alt="Score sheet photo" src="' + img + '"><div class="band" id="band" hidden></div><div class="cell" id="cell" hidden><b></b></div></div></div>' +
         '<div class="ckl" id="ckl"></div></div><div class="row" style="margin-top:10px"><button id="mok">Confirm</button><button class="ghost" id="mno">Cancel</button></div></div>';
       document.body.appendChild(ov);
       const L = ov.querySelector('#ckl'), ok = ov.querySelector('#mok'), zw = ov.querySelector('#ckw'), zin = ov.querySelector('#ckin'), band = ov.querySelector('#band');
@@ -1047,18 +1080,45 @@
       const ys = sc.map(a => a.y).filter(y => y != null).sort((p, q) => p - q);
       const gap = ys.length > 1 ? Math.max(.012, Math.min(.08, (ys[ys.length - 1] - ys[0]) / (ys.length - 1))) : .04;
       let zoom = 1, cur = -1;
+      const cellEl = ov.querySelector('#cell'), cellTxt = cellEl.querySelector('b');
+      let curJ = -1;
+      function rowBox(i) {   // top and height of row i on the photo (fractions)
+        const a = sc[i]; if (!a || a.y == null) return null;
+        return a.y0 != null && a.y1 > a.y0 ? [a.y0, a.y1 - a.y0] : [a.y - gap / 2, gap];
+      }
       function track(i, scroll) {
         cur = i; L.querySelectorAll('.ckr').forEach((r, j) => r.classList.toggle('act', j === i));
-        const y = sc[i] && sc[i].y;
-        if (y == null) { band.hidden = true; return; }
-        band.hidden = false; band.style.top = ((y - gap / 2) * 100) + '%'; band.style.height = (gap * 100) + '%';
-        if (scroll !== false) { const h = zin.offsetHeight; zw.scrollTo({ top: Math.max(0, y * h - zw.clientHeight / 2), behavior: 'smooth' }); }
+        const b = rowBox(i);
+        if (!b) { band.hidden = true; cellEl.hidden = true; return; }
+        band.hidden = false; band.style.top = (b[0] * 100) + '%'; band.style.height = (b[1] * 100) + '%';
+        showCell();
+        if (scroll !== false) { const h = zin.offsetHeight; zw.scrollTo({ top: Math.max(0, (b[0] + b[1] / 2) * h - zw.clientHeight / 2), behavior: 'smooth' }); }
       }
-      L.addEventListener('focusin', e => { const r = e.target.closest('[data-i]'); if (r && +r.dataset.i !== cur) track(+r.dataset.i); });
-      zin.addEventListener('click', e => {   // tap a row on the photo -> jump to that row in the list
-        if (!ys.length) return; const fy = (e.clientY - zin.getBoundingClientRect().top) / zin.offsetHeight;
-        let best = -1, bd = 1; sc.forEach((a, i) => { if (a.y != null && Math.abs(a.y - fy) < bd) { bd = Math.abs(a.y - fy); best = i; } });
-        if (best >= 0) { track(best, false); const r = L.querySelector('[data-i="' + best + '"]'); r.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); r.querySelector('[data-k="name"]').focus({ preventScroll: true }); }
+      function showCell() {   // box around the score cell that is being edited, with the value read from it
+        const a = sc[cur], c = a && a.cx && curJ >= 0 && a.cx[curJ], b = rowBox(cur);
+        if (!c || !b) { cellEl.hidden = true; return; }
+        const v = a.s[curJ];
+        cellEl.hidden = false; cellEl.style.left = (c[0] * 100) + '%'; cellEl.style.width = ((c[1] - c[0]) * 100) + '%';
+        cellEl.style.top = (b[0] * 100) + '%'; cellEl.style.height = (b[1] * 100) + '%';
+        cellTxt.textContent = v == null ? '?' : v; cellEl.classList.toggle('q', v == null);
+      }
+      L.addEventListener('focusin', e => {
+        const r = e.target.closest('[data-i]'); if (!r) return;
+        curJ = e.target.dataset.sc !== undefined ? +e.target.dataset.sc : -1;
+        if (+r.dataset.i !== cur) track(+r.dataset.i); else showCell();
+      });
+      zin.addEventListener('click', e => {   // tap a cell on the photo -> jump to that row, and to that score box
+        if (!ys.length) return; const R = zin.getBoundingClientRect(), fy = (e.clientY - R.top) / zin.offsetHeight, fx = (e.clientX - R.left) / zin.offsetWidth;
+        let best = -1, bd = 1; sc.forEach((a, i) => {
+          if (a.y == null) return; const d = a.y0 != null && fy >= a.y0 && fy <= a.y1 ? 0 : Math.abs(a.y - fy);
+          if (d < bd) { bd = d; best = i; }
+        });
+        if (best < 0) return;
+        const a = sc[best]; let j = -1;
+        if (a.cx) a.cx.forEach((c, k) => { if (c && fx >= c[0] && fx <= c[1] && act().includes(k)) j = k; });
+        const r = L.querySelector('[data-i="' + best + '"]'), inp = j >= 0 && r.querySelector('[data-sc="' + j + '"]');
+        curJ = inp ? j : -1; track(best, false); r.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        (inp || r.querySelector('[data-k="name"]')).focus({ preventScroll: true }); if (inp) inp.select();
       });
       ov.querySelectorAll('[data-z]').forEach(b => b.onclick = () => {
         zoom = Math.max(1, Math.min(3, zoom + (+b.dataset.z) * .5)); zin.style.width = (zoom * 100) + '%'; if (cur >= 0) track(cur);
@@ -1077,7 +1137,7 @@
       L.addEventListener('input', e => {
         const t = e.target, i = +t.closest('[data-i]').dataset.i;
         if (t.classList.contains('q')) t.classList.remove('q');
-        if (t.dataset.k === 'name') sc[i].name = t.value; else if (t.dataset.sc !== undefined) sc[i].s[+t.dataset.sc] = num(t.value); status();
+        if (t.dataset.k === 'name') sc[i].name = t.value; else if (t.dataset.sc !== undefined) { sc[i].s[+t.dataset.sc] = num(t.value); if (i === cur) showCell(); } status();
       });
       L.addEventListener('change', e => {
         const t = e.target, r = t.closest('[data-i]'), i = +r.dataset.i;
@@ -1092,7 +1152,7 @@
         sc.forEach(a => {
           const k = key(a.name); if (!k || seen.has(k)) return; seen.add(k);
           const ex = students.find(b => key(b.name) === k);
-          if (ex) { ex.s = a.s.slice(); ex.g = a.g; up++; } else { delete a.no; delete a.y; delete a.miss; students.push(a); nw++; }
+          if (ex) { ex.s = a.s.slice(); ex.g = a.g; up++; } else { ['no', 'y', 'y0', 'y1', 'cx', 'miss'].forEach(k => delete a[k]); students.push(a); nw++; }
         });
         close(); tab = 'all'; draw();
         const m = $('msg'); m.className = 'msg'; m.textContent = 'Done: ' + up + ' updated' + (nw ? ', ' + nw + ' new' : '') + '. Check the scores, add photos, then download.';
@@ -1296,7 +1356,10 @@
     }
     // Handwritten score -> number. "95" in a cell means 9.5 (comma not seen), O -> 0, l/I -> 1.
     function parseScore(t) {
-      t = String(t || '').replace(/[Oo]/g, '0').replace(/[lI|!]/g, '1').replace(/[^\d.,]/g, '').replace(',', '.').replace(/^\.+|\.+$/g, '');
+      // cells only hold numbers, so letters that look like handwritten digits are read as those digits
+      const LK = { O: 0, o: 0, D: 0, Q: 0, U: 0, l: 1, I: 1, i: 1, '|': 1, '!': 1, j: 1, J: 1, '/': 1, Z: 7, z: 7, T: 7, F: 7, '>': 7, S: 5, s: 5, $: 5, a: 9, q: 9, g: 9, B: 8, '&': 8, b: 6, G: 6, A: 4, h: 4, y: 4 };
+      t = String(t || '').trim().replace(/[A-Za-z|!/>$&]/g, c => c in LK ? LK[c] : '').replace(/[^\d.,]/g, '').replace(',', '.').replace(/^\.+|\.+$/g, '');
+      if (/^1\.?0$/.test(t)) t = '10';   // "1.0" / "10" with a stray dot
       if (!t) return null; let v = parseFloat(t); if (isNaN(v)) return null;
       if (v > 10 && /^\d\d$/.test(t)) v = v / 10;
       return v >= 0 && v <= 10 ? v : null;
@@ -1307,7 +1370,8 @@
       const d = await decodeAny(blob);
       const k = Math.min(1, 1400 / Math.max(d.w, d.h)), W = Math.round(d.w * k), H = Math.round(d.h * k);
       const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
-      const cx = cv.getContext('2d', { willReadFrequently: true }); cx.drawImage(d.src, 0, 0, W, H); d.done();
+      const cx = cv.getContext('2d', { willReadFrequently: true }); cx.drawImage(d.src, 0, 0, W, H);
+      const src = document.createElement('canvas'); src.width = d.w; src.height = d.h; src.getContext('2d').drawImage(d.src, 0, 0); d.done();   // full size copy, used to cut out each cell
       const px = cx.getImageData(0, 0, W, H).data, g = new Float32Array(W * H);
       for (let i = 0; i < W * H; i++) g[i] = px[i * 4] * .3 + px[i * 4 + 1] * .59 + px[i * 4 + 2] * .11;
       // dark = clearly darker than its surroundings (works with shadows and uneven light)
@@ -1369,11 +1433,23 @@
       cols = keep.sort((p, q) => p.a - q.a); if (cols.length < 6) return null;
       const colX = (j, y) => cols[j].a + cols[j].s * (y - yc), nc = cols.length - 1;
       // row lines again, now inside every column: follows the paper even when the photo is taken at an angle
-      const xm = (colX(0, yc) + colX(nc, yc)) / 2, y0 = Math.max(0, Math.round(ys[0] - mg * .6)), rc = [];
+      // top and bottom of the table = where the column lines start and end (a tilted photo can hide the first row lines)
+      const vEnd = (j, dir) => {
+        let y = Math.round(yc), lastY = y, miss = 0;
+        while (y > 0 && y < H2 - 1 && miss <= mg * .45) {
+          const x = Math.round(colX(j, y)); let hit = 0; for (let q = x - 2; q <= x + 2; q++) if (q >= 0 && q < W) hit |= B[y * W + q];
+          if (hit) { lastY = y; miss = 0; } else miss++; y += dir;
+        }
+        return lastY;
+      };
+      const med2 = a => a.slice().sort((p, q) => p - q)[Math.floor(a.length / 2)];
+      const tops = [], bots = []; for (let j = 0; j <= nc; j++) { tops.push(vEnd(j, -1)); bots.push(vEnd(j, 1)); }
+      const tTop = Math.min(ys[0], med2(tops)), tBot = Math.max(ys[ys.length - 1], med2(bots));
+      const xm = (colX(0, yc) + colX(nc, yc)) / 2, y0 = Math.max(0, Math.round(tTop - mg * .8)), rc = [];
       for (let j = 0; j < nc; j++) {
         const xa = colX(j, yc), xb = colX(j + 1, yc); if (xb - xa < 8) continue;
         let st = -1;
-        for (let y = y0; y <= H2; y++) {
+        for (let y = y0; y <= Math.min(H2, tBot + mg); y++) {
           let hit = false;
           if (y < H2 - 1) {
             const sh = cols[j].s, a = Math.round(xa + sh * (y - yc) + (xb - xa) * .1), b2 = Math.round(xb + cols[j + 1].s * (y - yc) - (xb - xa) * .1);
@@ -1390,6 +1466,7 @@
       const rk = []; rl.forEach(c => { if (rk.every(o => Math.abs(o.c - c.c) > mg * .45)) rk.push(c); });
       rl = rk.sort((p, q) => p.c - q.c);
       // keep the evenly spaced run that starts at the header
+      rl = rl.filter(c => c.c >= tTop - mg * .5 && c.c <= tBot + mg * .5);   // only lines inside the table
       if (rl.length >= 3) { const out = [rl[0]]; for (let i = 1; i < rl.length; i++) { if (rl[i].c - out[out.length - 1].c > mg * 3.2) break; out.push(rl[i]); } rl = out; }
       const rows = rl.length >= ys.length ? rl : ys.map(y => ({ c: y, s: 0 }));
       const rowY = (i, x) => rows[i].c + rows[i].s * (x - xm), nbr = rows.length - 1;
@@ -1399,10 +1476,11 @@
         const ia = Math.round(x0 + (x1 - x0) * .15), ib = Math.round(x1 - (x1 - x0) * .15), ja = Math.round(y0b + (y1b - y0b) * .22), jb = Math.round(y1b - (y1b - y0b) * .22);
         let c = 0, n = 0; for (let y = Math.max(0, ja); y <= Math.min(H2 - 1, jb); y++) for (let x = Math.max(0, ia); x <= Math.min(W - 1, ib); x++) { c += B[y * W + x]; n++; } return n ? c / n : 0;
       };
-      return { k, t, off, W, H, yc, xm, cols, nc, nb: nbr, colX, rowY, ink };
+      return { k, t, off, W, H, yc, xm, cols, nc, nb: nbr, colX, rowY, ink, src };
     }
-    function rowsFromGrid(G, words) {
-      const { nc, nb, colX, rowY } = G; if (nc < 5 || nb < 2) return null;
+    // which rows are students and which columns are scores (from the ink only, no OCR needed)
+    function gridLayout(G) {
+      const { nc, nb, colX } = G; if (nc < 5 || nb < 2) return null;
       // name column = the widest of the first columns; ល.រ is just before it, sex just after, then the scores
       const wid = j => colX(j + 1, G.yc) - colX(j, G.yc);
       let nameJ = 0; for (let j = 1; j < Math.min(4, nc); j++) if (wid(j) > wid(nameJ)) nameJ = j;
@@ -1417,6 +1495,99 @@
       while (sj.length > 9) { const j = sj[sj.length - 1]; let n = 0; for (let b = 1; b <= last; b++) if (G.ink(b, j) > .035) n++; if (n > last * .25) break; sj.pop(); }   // drop the empty remarks column
       if (sj.length > 10) sj = sj.slice(0, 10);
       if (sj.length < 5) return null;
+      return { last, sj };
+    }
+    // a cell's box on the photo (in the small-photo pixels used by findGrid, not straightened)
+    function cellBox(G, b, j) {
+      const xa = G.colX(j, G.yc), xb = G.colX(j + 1, G.yc), cxm = (xa + xb) / 2, ya = G.rowY(b, cxm), yb = G.rowY(b + 1, cxm), my = (ya + yb) / 2;
+      const x0 = G.colX(j, my), x1 = G.colX(j + 1, my), back = (X, Y) => Y + X * G.t - G.off;
+      return { x0, x1, y0: Math.min(back(x0, ya), back(x1, ya)), y1: Math.max(back(x0, yb), back(x1, yb)) };
+    }
+    /* Clean copy for OCR: every score cell is cut out, the table lines are removed, the ink is made black on white,
+       made bigger, and the cells are placed far apart. Handwriting OCR reads this much better than the raw photo. */
+    // one cell -> black ink on white, table lines removed, cut tight around the writing (or null when empty)
+    function cleanCell(G, c) {
+      const f = 1 / G.k, w = (c.x1 - c.x0) * f, h = (c.y1 - c.y0) * f;
+      // take more than the cell: handwriting often sits on, or hangs below, the bottom line
+      const sx = Math.max(0, Math.floor(c.x0 * f + w * .03)), sy = Math.max(0, Math.floor(c.y0 * f - h * .3));
+      const tw = Math.min(G.src.width - sx, Math.ceil(w * .94)), th = Math.min(G.src.height - sy, Math.ceil(h * 1.75));
+      if (tw < 6 || th < 6) return null;
+      const d = G.src.getContext('2d', { willReadFrequently: true }).getImageData(sx, sy, tw, th).data, n = tw * th, gy = new Float32Array(n);
+      for (let k = 0; k < n; k++) gy[k] = d[k * 4] * .3 + d[k * 4 + 1] * .59 + d[k * 4 + 2] * .11;
+      const srt = Array.from(gy).sort((p, q) => p - q), paper = srt[Math.floor(n * .7)], thr = Math.min(paper * .72, paper - 35);
+      const D = new Uint8Array(n); for (let k = 0; k < n; k++) D[k] = gy[k] < thr ? 1 : 0;
+      // table lines: rows (or columns) that are dark most of the way across. Keep the ink that crosses them.
+      const wipe = (len, cnt, get, set, other) => {
+        const L = []; for (let i = 0; i < len; i++) { let c2 = 0; for (let q = 0; q < other; q++) c2 += get(i, q); L.push(c2 > other * .5); }
+        for (let i = 0; i < len; i++) if (L[i]) {
+          let e = i; while (e + 1 < len && L[e + 1]) e++;
+          for (let q = 0; q < other; q++) { const keep = i > 1 && e < len - 2 && get(i - 2, q) && get(e + 2, q); if (!keep) for (let r = i; r <= e; r++) set(r, q); }
+          i = e;
+        }
+      };
+      wipe(th, 0, (y, x) => D[y * tw + x], (y, x) => { D[y * tw + x] = 0; }, tw);
+      wipe(tw, 0, (x, y) => D[y * tw + x], (x, y) => { D[y * tw + x] = 0; }, th);
+      // left-over pieces of a slanted line: long flat dark runs; keep the pixels where a pen stroke goes up or down through them
+      const vrun = (x, y) => { let a = y, b = y; while (a > 0 && D[(a - 1) * tw + x]) a--; while (b < th - 1 && D[(b + 1) * tw + x]) b++; return b - a + 1; };
+      const thin = Math.max(3, Math.round(h * .1)), kill = [];
+      for (let y = 0; y < th; y++) {
+        let st = -1;
+        for (let x = 0; x <= tw; x++) {
+          if (x < tw && D[y * tw + x]) { if (st < 0) st = x; continue; }
+          if (st >= 0 && x - st >= h * .55) for (let q = st; q < x; q++) if (vrun(q, y) <= thin) kill.push(y * tw + q);
+          st = -1;
+        }
+      }
+      kill.forEach(k => { D[k] = 0; });
+      // keep the ink pieces whose middle is inside this cell (not the row above or below)
+      const lab = new Int32Array(n), keepBox = [tw, th, -1, -1]; let id = 0, total = 0;
+      const cTop = (c.y0 * f - sy), cBot = cTop + h;
+      for (let k0 = 0; k0 < n; k0++) if (D[k0] && !lab[k0]) {
+        id++; const st = [k0]; lab[k0] = id; let mnx = tw, mny = th, mxx = -1, mxy = -1, cnt = 0;
+        while (st.length) {
+          const k = st.pop(), x = k % tw, y = (k - x) / tw; cnt++;
+          if (x < mnx) mnx = x; if (x > mxx) mxx = x; if (y < mny) mny = y; if (y > mxy) mxy = y;
+          for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+            const X = x + dx, Y = y + dy; if (X < 0 || Y < 0 || X >= tw || Y >= th) continue; const q = Y * tw + X; if (D[q] && !lab[q]) { lab[q] = id; st.push(q); }
+          }
+        }
+        const my = (mny + mxy) / 2, big = cnt >= Math.max(4, h * h * .004);
+        const edge = (mnx <= 1 || mxx >= tw - 2) && (mxx - mnx) < tw * .12;   // bits of the column line
+        const flat = (mxy - mny + 1) <= Math.max(3, h * .12) && (mxx - mnx + 1) > (mxy - mny + 1) * 3;   // a dash of table line
+        if (flat) continue;
+        if (big && !edge && my > cTop + h * .1 && my < cBot + h * .1) {
+          total += cnt; keepBox[0] = Math.min(keepBox[0], mnx); keepBox[1] = Math.min(keepBox[1], mny); keepBox[2] = Math.max(keepBox[2], mxx); keepBox[3] = Math.max(keepBox[3], mxy);
+          lab[k0] = -id;   // mark the piece as kept (first pixel)
+        }
+      }
+      if (total < h * h * .02) return null;
+      const keepIds = new Set(); for (let k = 0; k < n; k++) if (lab[k] < 0) keepIds.add(-lab[k]);
+      const [bx0, by0, bx1, by1] = keepBox, bw = bx1 - bx0 + 1, bh = by1 - by0 + 1;
+      const o = document.createElement('canvas'); o.width = bw; o.height = bh; const ox = o.getContext('2d'), od = ox.createImageData(bw, bh);
+      for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
+        const k = (y + by0) * tw + x + bx0, on = D[k] && keepIds.has(Math.abs(lab[k])), v = on ? 0 : 255, q = (y * bw + x) * 4;
+        od.data[q] = od.data[q + 1] = od.data[q + 2] = v; od.data[q + 3] = 255;
+      }
+      ox.putImageData(od, 0, 0); return o;
+    }
+    /* Clean copy for OCR: every score cell is cut out, the table lines are removed, the ink is made black on white,
+       made bigger, and the cells are placed far apart. Handwriting OCR reads this much better than the raw photo. */
+    function cleanSheet(G, Lay) {
+      const CH = 46, SW = 120, GX = 50, GY = 40, cols = Lay.sj.length;
+      const cv = document.createElement('canvas'); cv.width = GX + cols * (SW + GX); cv.height = GY + Lay.last * (CH + GY);
+      const x = cv.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, cv.width, cv.height); x.imageSmoothingQuality = 'high';
+      const slots = [];
+      for (let b = 1; b <= Lay.last; b++) Lay.sj.forEach((j, i) => {
+        const t = cleanCell(G, cellBox(G, b, j)); if (!t) return;
+        const s = Math.min(CH / t.height, SW / t.width, 4), dw = t.width * s, dh = t.height * s;
+        const X0 = GX + i * (SW + GX), Y0 = GY + (b - 1) * (CH + GY);
+        x.drawImage(t, X0 + (SW - dw) / 2, Y0 + (CH - dh) / 2, dw, dh);
+        slots.push({ b, i, x0: X0 - GX / 2, x1: X0 + SW + GX / 2, y0: Y0 - GY / 2, y1: Y0 + CH + GY / 2 });
+      });
+      return slots.length ? { cv, slots } : null;
+    }
+    function rowsFromGrid(G, Lay, words, clean) {
+      const { nc, nb, colX, rowY } = G, { last, sj } = Lay;
       // put every OCR word into its cell
       const cells = {};
       words.forEach(w => {
@@ -1428,28 +1599,25 @@
       });
       const txt = (b, j) => (cells[b + ',' + j] || []).sort((p, q) => p.x - q.x).map(o => o.t).join('');
       const out = [];
+      const cl = clean || {}, fr = v => Math.max(0, Math.min(1, v));
       for (let b = 1; b <= last; b++) {
-        const s = sj.map(j => parseScore(txt(b, j))), miss = sj.map((j, i) => s[i] == null && G.ink(b, j) > .035);
-        const my = (rowY(b, G.xm) + rowY(b + 1, G.xm)) / 2, y = (my + G.xm * G.t - G.off) / G.H;
-        out.push({ n: b, y: Math.max(0, Math.min(1, y)), s, miss });   // ល.រ = row index under the header
+        // the clean copy first; the raw photo only when the clean copy gave nothing for that cell
+        const s = sj.map((j, i) => { const a = parseScore(cl[b + ',' + i]); return a != null ? a : parseScore(txt(b, j)); });
+        const miss = sj.map((j, i) => s[i] == null && G.ink(b, j) > .035);
+        const bx = sj.map(j => cellBox(G, b, j)), y0 = Math.min(...bx.map(c => c.y0)), y1 = Math.max(...bx.map(c => c.y1));
+        out.push({ n: b, y: fr((y0 + y1) / 2 / G.H), y0: fr(y0 / G.H), y1: fr(y1 / G.H), s, miss, cx: bx.map(c => [fr(c.x0 / G.W), fr(c.x1 / G.W)]) });   // ល.រ = row index under the header
       }
       return out;
     }
-    async function viaOCR(img, errs) {
-      const keys = getKeys();
-      if (!keys.length) throw new Error(errs.concat('no OCR.space key saved - paste your key in the OCR.space API key box').join(' · '));
-      if (img.size > 1000000) img = await shrink(img, 1800, .72, false);   // free plan limit is 1 MB
-      if (img.size > 1000000) img = await shrink(img, 1400, .7, false);
-      let imgH = 0; try { const d = await decodeAny(img); imgH = d.h; d.done(); } catch (e) { }
-      const gridP = findGrid(img).catch(() => null);   // find the table lines while OCR runs
-      const data = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(String(fr.result)); fr.readAsDataURL(img); });
-      const order = keys.filter(k => !bad.has(k)).concat(keys.filter(k => bad.has(k)));
+    // one OCR.space call; tries each saved key until one works
+    async function ocrSpace(data, table, errs) {
+      const keys = getKeys(), order = keys.filter(k => !bad.has(k)).concat(keys.filter(k => bad.has(k)));
       for (const k of order) {
         const tag = 'key ' + (keys.indexOf(k) + 1);
         for (let tries = 0; tries < 2; tries++) {
           try {
             const fd = new FormData();
-            fd.append('base64Image', data); fd.append('isTable', 'true'); fd.append('OCREngine', '2'); fd.append('scale', 'false'); fd.append('detectOrientation', 'false'); fd.append('isOverlayRequired', 'true');
+            fd.append('base64Image', data); fd.append('isTable', table ? 'true' : 'false'); fd.append('OCREngine', '2'); fd.append('scale', 'false'); fd.append('detectOrientation', 'false'); fd.append('isOverlayRequired', 'true');
             const res = await fetch('https://api.ocr.space/parse/image', {
               method: 'POST', headers: { apikey: k }, body: fd,
               signal: (AbortSignal.timeout ? AbortSignal.timeout(90000) : undefined)
@@ -1462,17 +1630,42 @@
               if (res.status >= 500 && !tries) { await new Promise(r => setTimeout(r, 3000)); continue; }
               break;
             }
-            const txt = (j.ParsedResults || []).map(r => r.ParsedText || '').join('\n');
-            bad.delete(k); window.__via = 'OCR.space (' + tag + ')';
-            const words = (j.ParsedResults || []).flatMap(r => ((r.TextOverlay && r.TextOverlay.Lines) || []).flatMap(l => l.Words || []));
-            let rows = null; const G = await gridP;
-            try { if (G) rows = rowsFromGrid(G, words); } catch (e) { console.warn(e); }
-            try { if (!rows) rows = rowsFromWords(words, imgH); } catch (e) { }
-            return rows || rowsFromText(txt);
+            bad.delete(k);
+            return { tag, txt: (j.ParsedResults || []).map(r => r.ParsedText || '').join('\n'), words: (j.ParsedResults || []).flatMap(r => ((r.TextOverlay && r.TextOverlay.Lines) || []).flatMap(l => l.Words || [])) };
           } catch (e) { errs.push(tag + ': ' + ((e && e.message) || 'failed') + (e instanceof TypeError ? ' (blocked or offline)' : '')); break; }
         }
       }
       throw new Error(errs.join(' · '));
+    }
+    const toData = blob => new Promise(r => { const fr = new FileReader(); fr.onload = () => r(String(fr.result)); fr.readAsDataURL(blob); });
+    async function viaOCR(img, errs) {
+      if (!getKeys().length) throw new Error(errs.concat('no OCR.space key saved - paste your key in the OCR.space API key box').join(' · '));
+      if (img.size > 1000000) img = await shrink(img, 1800, .72, false);   // free plan limit is 1 MB
+      if (img.size > 1000000) img = await shrink(img, 1400, .7, false);
+      let imgH = 0; try { const d = await decodeAny(img); imgH = d.h; d.done(); } catch (e) { }
+      const gridP = findGrid(img).catch(e => { console.warn(e); return null; });
+      const rawP = toData(img).then(d => ocrSpace(d, true, errs));   // 1) the photo as it is
+      // 2) at the same time: the clean copy of the score cells (only when the table lines were found)
+      const cleanP = gridP.then(async G => {
+        const Lay = G && gridLayout(G), C = Lay && cleanSheet(G, Lay); if (!C) return null;
+        let q = .85, blob; do { blob = await new Promise(r => C.cv.toBlob(r, 'image/jpeg', q)); q -= .15; } while (blob && blob.size > 1000000 && q > .3);
+        if (!blob || blob.size > 1000000) return null;
+        const r = await ocrSpace(await toData(blob), false, []), out = {};
+        r.words.forEach(w => {
+          const X = w.Left + w.Width / 2, Y = w.Top + w.Height / 2, s = C.slots.find(o => X >= o.x0 && X < o.x1 && Y >= o.y0 && Y < o.y1);
+          if (s) (out[s.b + ',' + s.i] = out[s.b + ',' + s.i] || []).push({ x: w.Left, t: String(w.WordText || '') });
+        });
+        for (const k in out) out[k] = out[k].sort((p, q2) => p.x - q2.x).map(o => o.t).join('');
+        return { G, Lay, vals: out };
+      }).catch(e => { console.warn('clean copy', e); return null; });
+      const [raw, clean] = await Promise.all([rawP.catch(e => e), cleanP]);
+      if (raw instanceof Error && !clean) throw raw;
+      const R = raw instanceof Error ? { tag: '', txt: '', words: [] } : raw;
+      window.__via = 'OCR.space' + (R.tag ? ' (' + R.tag + ')' : '') + (clean ? ' + clean copy' : '');
+      let rows = null; const G = await gridP, Lay = clean ? clean.Lay : G && gridLayout(G);
+      try { if (G && Lay) rows = rowsFromGrid(G, Lay, R.words, clean && clean.vals); } catch (e) { console.warn(e); }
+      try { if (!rows) rows = rowsFromWords(R.words, imgH); } catch (e) { }
+      return rows || rowsFromText(R.txt);
     }
     $('dl').onclick = async () => {
       const d = $('dmsg'); d.textContent = ''; UI.busy('Preparing Excel…', fname() + '.xlsx');
