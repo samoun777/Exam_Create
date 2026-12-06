@@ -827,14 +827,17 @@
   <script>
     /* ---- core: Khmer helpers + workbook builder (shared by page & node test) ---- */
     const SUBJ = ['ការអាន', 'សរសេរតាមអាន', 'មេសូត្រ', 'គណិតវិទ្យា', 'ភាសាអង់គ្លេស', 'បច្ចេកវិទ្យា(កុំព្យូទ័រ)', 'លំហាត់កិច្ចការផ្ទះ', 'គំនូរ និងសិល្បៈ', 'សីលធម៌', 'អនាម័យ និងសុខភាព'];
-    const PC = 5;   // index of បច្ចេកវិទ្យា(កុំព្យូទ័រ): grade 1-3 = hidden, grade 4 and up = shown
+    // grade 1-3 card: 10 subjects too, slot 5 = គំនូរ (not computer) and slot 7 = សិល្បៈ
+    const SUBJ_LOW = ['ការអាន', 'សរសេរតាមអាន', 'មេសូត្រ', 'គណិតវិទ្យា', 'ភាសាអង់គ្លេស', 'គំនូរ', 'លំហាត់កិច្ចការផ្ទះ', 'សិល្បៈ', 'សីលធម៌', 'អនាម័យ និងសុខភាព'];
+    const PC = 5;   // slot of បច្ចេកវិទ្យា(កុំព្យូទ័រ) for grade 4 and up
     const kh = s => String(s).replace(/\d/g, d => '០១២៣៤៥៦៧៨៩'[d]);
     const colOf = v => v >= 9 ? 0 : v >= 8 ? 1 : v >= 7 ? 2 : v >= 6 ? 3 : v >= 5 ? 4 : 5;           // E..J
     const rate = a => a >= 9 ? 'ល្អប្រសើរ' : a >= 8 ? 'ល្អណាស់' : a >= 7 ? 'ល្អ' : a >= 6 ? 'ល្អបង្គួរ' : a >= 5 ? 'មធ្យម' : 'ខ្សោយ';
     const letter = a => a >= 9 ? 'A' : a >= 8 ? 'B' : a >= 7 ? 'C' : a >= 6 ? 'D' : a >= 5 ? 'E' : 'F';   // from the average
     const gradeNo = g => parseInt(String(g ?? '').replace(/[០-៩]/g, d => '០១២៣៤៥៦៧៨៩'.indexOf(d)).replace(/\D+/g, ' ').trim(), 10);
-    const hasPC = (c = cfg) => { const n = gradeNo(c && c.grade); return !(n >= 1 && n <= 3); };   // no grade typed = show it
-    const act = (c = cfg) => SUBJ.map((_, j) => j).filter(j => j !== PC || hasPC(c));          // subjects in use, in order
+    const hasPC = (c = cfg) => { const n = gradeNo(c && c.grade); return !(n >= 1 && n <= 3); };   // false = grade 1-3 subject list
+    const subj = (c = cfg) => hasPC(c) ? SUBJ : SUBJ_LOW;                                          // subject names for this grade
+    const act = (c = cfg) => SUBJ.map((_, j) => j);                                                // all 10 slots, every grade
     // scores are always kept as 10 values; a 9-value list (paper without the computer column) gets an empty computer score
     const full = a => !Array.isArray(a) ? [] : a.length === 9 ? a.slice(0, PC).concat([null], a.slice(PC)) : a.slice(0, 10);
     function calc(st, c) { const A = act(c), t = Math.round(A.reduce((a, j) => a + (typeof st.s[j] === 'number' ? st.s[j] : 0), 0) * 100) / 100; return { total: t, avg: Math.round(t / A.length * 100) / 100 }; }
@@ -849,7 +852,7 @@
     function rich(T, addr, texts) { const r = T.getCell(addr).value.richText; return { richText: texts.map((t, i) => ({ font: fclone(r[Math.min(i, r.length - 1)].font), text: t })) }; }
     const DROP = 14, R9 = r => r > DROP ? r - 1 : r;   // template row 14 = computer subject
     async function buildXlsx(ExcelJS, tplBuf, cfg, students) {
-      const A = act(cfg), NS = A.length, cut = !hasPC(cfg), R = r => cut ? R9(r) : r;
+      const A = act(cfg), NS = A.length, cut = false, R = r => cut ? R9(r) : r;
       const shiftA = a => ({ nativeCol: a.nativeCol, nativeColOff: a.nativeColOff, nativeRow: cut && a.nativeRow >= DROP ? a.nativeRow - 1 : a.nativeRow, nativeRowOff: a.nativeRowOff });
       const wb = new ExcelJS.Workbook(); await wb.xlsx.load(tplBuf);
       const T = wb.worksheets[0]; T.name = '__template__';   // so a student can have the same name as the template sheet
@@ -875,7 +878,7 @@
         ws.getCell('E' + R(21)).value = rich(T, 'E21', ['អវត្តមានគ្មានច្បាប់ៈ ', String(st.a2 || 0), 'ដង']);
         ws.getCell('H' + R(20)).value = rich(T, 'H20', [CLABEL, ' ', cbody(cfg.comment)]);
         A.forEach((si, j) => {
-          const v = st.s[si], r = 9 + j; ws.getCell('A' + r).value = j + 1; ws.getCell('D' + r).value = typeof v === 'number' ? v : null;
+          const v = st.s[si], r = 9 + j; ws.getCell('A' + r).value = j + 1; ws.getCell('B' + r).value = subj(cfg)[si]; ws.getCell('D' + r).value = typeof v === 'number' ? v : null;
           for (let c = 5; c <= 10; c++)ws.getCell(r, c).value = null;
           if (typeof v === 'number') ws.getCell(r, 5 + colOf(v)).value = 'ü';
         });
@@ -928,7 +931,7 @@
     }
     function all(v) {
       if (!students.length) { v.innerHTML = '<p class="msg">No students yet.</p>'; return; }
-      v.innerHTML = '<div class="scroll"><table><tr><th>#</th><th>Name</th><th>Sex</th>' + act().map(j => '<th style="font-size:10.5px;min-width:54px">' + esc(SUBJ[j]) + '</th>').join('') + '<th style="font-size:10.5px" title="Absent with permission">អវត្តមាន<br>មានច្បាប់</th><th style="font-size:10.5px" title="Absent without permission">អវត្តមាន<br>គ្មានច្បាប់</th><th></th></tr>' +
+      v.innerHTML = '<div class="scroll"><table><tr><th>#</th><th>Name</th><th>Sex</th>' + act().map(j => '<th style="font-size:10.5px;min-width:54px">' + esc(subj()[j]) + '</th>').join('') + '<th style="font-size:10.5px" title="Absent with permission">អវត្តមាន<br>មានច្បាប់</th><th style="font-size:10.5px" title="Absent without permission">អវត្តមាន<br>គ្មានច្បាប់</th><th></th></tr>' +
         students.map((s, i) => '<tr data-i="' + i + '"><td>' + (i + 1) + '</td><td><input class="nm" data-f="name" value="' + esc(s.name) + '"></td><td><select data-f="g"><option' + (s.g === 'ប្រុស' ? ' selected' : '') + '>ប្រុស</option><option' + (s.g === 'ស្រី' ? ' selected' : '') + '>ស្រី</option></select></td>' +
           act().map(j => '<td><input inputmode="decimal" data-f="s' + j + '" value="' + (s.s[j] ?? '') + '"></td>').join('') +
           '<td><input inputmode="numeric" data-f="a1" value="' + s.a1 + '" style="width:42px"></td><td><input inputmode="numeric" data-f="a2" value="' + s.a2 + '" style="width:42px"></td><td><button class="ghost" data-del="' + i + '">✕</button></td></tr>').join('') + '</table></div>';
@@ -946,7 +949,7 @@
         '<input type="file" id="pf" accept="image/*"><div class="msg">Student photo</div>' +
         '<div style="margin:10px 0"><label>Name</label><input id="nm" style="width:100%" value="' + esc(s.name) + '"></div>' +
         '<div style="margin-bottom:10px"><label>Sex</label><select id="sx"><option' + (s.g === 'ប្រុស' ? ' selected' : '') + '>ប្រុស</option><option' + (s.g === 'ស្រី' ? ' selected' : '') + '>ស្រី</option></select></div>' +
-        '<div class="sc">' + act().map((j, n) => '<span>' + (n + 1) + '. ' + esc(SUBJ[j]) + '</span><input inputmode="decimal" data-j="' + j + '" value="' + (s.s[j] ?? '') + '">').join('') +
+        '<div class="sc">' + act().map((j, n) => '<span>' + (n + 1) + '. ' + esc(subj()[j]) + '</span><input inputmode="decimal" data-j="' + j + '" value="' + (s.s[j] ?? '') + '">').join('') +
         '<span>អវត្តមានមានច្បាប់ (ដង)</span><input inputmode="numeric" id="a1" value="' + s.a1 + '">' +
         '<span>អវត្តមានគ្មានច្បាប់ (ដង)</span><input inputmode="numeric" id="a2" value="' + s.a2 + '"></div>' +
         '<p><button class="ghost" id="rm">Delete this student</button></p></div>' +
@@ -1041,7 +1044,7 @@
           const val = a => { let v = ws.getCell(a).value; if (v && typeof v === 'object') v = v.result !== undefined ? v.result : (v.richText ? v.richText.map(t => t.text).join('') : ''); return v; };
           const a5 = String(val('A5') || ''), mm = a5.match(/ឈ្មោះ\s+(.+?)\s+ភេទ\s+(ប្រុស|ស្រី)/);
           const ab = a => { const x = String(val(a) || '').match(/([0-9០-៩]+)\s*ដង/); return x ? x[1] : 0; };
-          const old = /បច្ចេកវិទ្យា/.test(String(val('B14') || '')), Q = r => old ? r : R9(r);   // file has the computer row?
+          const old = /បច្ចេកវិទ្យា|^\s*គំនូរ\s*$/.test(String(val('B14') || '')), Q = r => old ? r : R9(r);   // file has 10 subject rows? (old grade 1-3 files had 9)
           const o = { name: mm ? mm[1] : ws.name, g: mm ? mm[2] : 'ប្រុស', s: [], a1: ab('E' + Q(20)), a2: ab('E' + Q(21)) };
           for (let r = 9; r <= (old ? 18 : 17); r++) { const v = val('D' + r); o.s.push(typeof v === 'number' ? v : null); }
           const im = ws.getImages().find(i => i.range.tl.nativeCol === 8);
@@ -1075,7 +1078,7 @@
           '<input data-k="name" list="exl" placeholder="Name" value="' + esc(a.name) + '" style="flex:1;min-width:120px"><select data-k="g">' + gs(a.g) + '</select>' +
           (students.length ? '<select data-k="pick" style="max-width:140px"><option value="">Pick…</option>' + students.map((b, j) => '<option value="' + j + '">' + esc(b.name) + '</option>').join('') + '</select>' : '') +
           '<span class="bd" data-b></span></div><div class="sc9" style="--n:' + act().length + '">' +
-          act().map((j, n) => '<input inputmode="decimal" data-sc="' + j + '"' + (a.miss && a.miss[j] ? ' class="q" placeholder="?"' : '') + ' title="' + (n + 1) + '. ' + esc(SUBJ[j]) + '" value="' + (a.s[j] ?? '') + '">').join('') + '</div></div>').join('');
+          act().map((j, n) => '<input inputmode="decimal" data-sc="' + j + '"' + (a.miss && a.miss[j] ? ' class="q" placeholder="?"' : '') + ' title="' + (n + 1) + '. ' + esc(subj()[j]) + '" value="' + (a.s[j] ?? '') + '">').join('') + '</div></div>').join('');
       // tracking: highlight the selected row on the photo (AI gives each row's position)
       const ys = sc.map(a => a.y).filter(y => y != null).sort((p, q) => p - q);
       const gap = ys.length > 1 ? Math.max(.012, Math.min(.08, (ys[ys.length - 1] - ys[0]) / (ys.length - 1))) : .04;
@@ -1219,7 +1222,7 @@
       h += '<tr style="height:' + HR[2] + 'px">' + RG.map(x => '<th style="' + H + 'font-family:' + FN.times + ';font-size:10px;color:' + RED + ';white-space:nowrap;padding:0">' + x + '</th>').join('') + '</tr>';
       const A = act(), NS = A.length;
       A.forEach((si, j) => {
-        const v = s.s[si], x = SUBJ[si];
+        const v = s.s[si], x = subj()[si];
         h += '<tr style="height:' + BR + 'px"><td style="' + B + 'font-family:' + FN.num + ';font-size:14px">' + (j + 1) + '</td><td style="' + B + 'text-align:left;padding-left:4px;white-space:nowrap;font-size:14.5px">' + esc(x) + '</td>' +
           '<td style="' + B + 'font-family:' + FN.num + ';font-size:14px">10.0</td><td style="' + B + 'font-family:' + FN.num + ';font-size:14px">' + (v ?? '') + '</td>' +
           [0, 1, 2, 3, 4, 5].map(c => '<td style="' + B + '">' + (v != null && colOf(v) === c ? '<img src="' + TICK + '" style="width:15px;height:12px;vertical-align:middle">' : '') + '</td>').join('') + '<td style="' + B + '"></td></tr>';
